@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TickCore: C++20 Limit Order Book &amp; Matching Engine</title>
+  <style>
+    :root {
+      --bg: #f4f6f4; --panel: #ffffff; --sub: #eaeef0; --border: #cfd6d2;
+      --text: #111815; --muted: #515e57; --bid: #059669; --ask: #dc2626; --accent: #0d9488; --ink: #f8fafc;
+      --font: "Inter", system-ui, sans-serif; --mono: "JetBrains Mono", Consolas, monospace;
+    }
+    [data-theme="dark"] {
+      --bg: #0d1112; --panel: #141a1c; --sub: #1c2427; --border: #283338;
+      --text: #edf3f1; --muted: #8fa19b; --bid: #10b981; --ask: #f43f5e; --accent: #14b8a6; --ink: #071312;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; overflow-x: clip; background: var(--bg); color: var(--text); font-family: var(--font); font-size: 14px; line-height: 1.5; }
+    .wrap { width: min(1280px, calc(100% - 48px)); margin: 0 auto; padding: 24px 0 48px; display: grid; gap: 20px; }
+    .top { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 16px; }
+    .top h1 { margin: 0; font-size: 24px; letter-spacing: -0.02em; }
+    .sub { color: var(--muted); font-size: 13px; }
+    .kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+    .kpi { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+    .kpi span { display: block; font-size: 12px; color: var(--muted); }
+    .kpi strong { font-size: 19px; font-family: var(--mono); }
+    .grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 18px; }
+    .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 18px; }
+    .panel h2 { margin: 0 0 12px; font-size: 15px; }
+    .form { display: grid; gap: 10px; margin-bottom: 16px; }
+    label { font-size: 12px; color: var(--muted); display: grid; gap: 4px; }
+    input, select { background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-family: var(--mono); }
+    button { min-height: 38px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--border); background: var(--sub); color: var(--text); font-weight: 600; cursor: pointer; }
+    button.primary { background: var(--accent); color: var(--ink); border-color: transparent; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--border); font-family: var(--mono); }
+    .bid { color: var(--bid); } .ask { color: var(--ask); }
+    @media (max-width: 960px) { .kpis, .grid { grid-template-columns: minmax(0, 1fr); } }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="top">
+      <div>
+        <h1>TickCore — C++20 Price-Time Priority Limit Order Book</h1>
+        <div class="sub">Zero-dependency C++20 matching engine (Limit, Market, IOC, O(1) cancel) with live HTTP depth viewer</div>
+      </div>
+      <button id="themeToggle" type="button">Light mode</button>
+    </div>
+
+    <div class="kpis">
+      <div class="kpi"><span>Best Bid / Ask</span><strong id="kBbo">-</strong></div>
+      <div class="kpi"><span>Spread</span><strong id="kSpread">0¢</strong></div>
+      <div class="kpi"><span>Open Orders</span><strong id="kOpen">0</strong></div>
+      <div class="kpi"><span>Matched Trades</span><strong id="kTrades">0</strong></div>
+      <div class="kpi"><span>C++ Throughput</span><strong id="kBench">0 ops/s</strong></div>
+    </div>
+
+    <div class="grid">
+      <div class="panel">
+        <h2>Submit Order</h2>
+        <div class="form">
+          <label>Side<select id="side"><option value="buy">Buy</option><option value="sell">Sell</option></select></label>
+          <label>Type<select id="otype"><option value="limit">Limit</option><option value="market">Market</option></select></label>
+          <label>Price (cents)<input id="px" type="number" value="10010" /></label>
+          <label>Quantity<input id="qty" type="number" value="45" /></label>
+          <button id="sendBtn" class="primary" type="button">Match Order</button>
+        </div>
+        <h2>Recent Executions</h2>
+        <table><thead><tr><th>Price</th><th>Qty</th><th>Buy / Sell</th></tr></thead><tbody id="tradesBody"></tbody></table>
+      </div>
+
+      <div class="panel">
+        <h2 class="bid">Bid Depth (Descending)</h2>
+        <table><thead><tr><th>Price ($)</th><th>Qty</th><th>Orders</th></tr></thead><tbody id="bidsBody"></tbody></table>
+      </div>
+
+      <div class="panel">
+        <h2 class="ask">Ask Depth (Ascending)</h2>
+        <table><thead><tr><th>Price ($)</th><th>Qty</th><th>Orders</th></tr></thead><tbody id="asksBody"></tbody></table>
+      </div>
+    </div>
+  </div>
+  <script>
+    const html = document.documentElement;
+    document.getElementById('themeToggle').onclick = () => {
+      const next = html.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      html.setAttribute('data-theme', next);
+      document.getElementById('themeToggle').textContent = next === 'dark' ? 'Light mode' : 'Dark mode';
+    };
+    async function render() {
+      const d = await (await fetch('/api/book')).json();
+      document.getElementById('kBbo').textContent = `$${(d.best_bid/100).toFixed(2)} / $${(d.best_ask/100).toFixed(2)}`;
+      document.getElementById('kSpread').textContent = `${d.spread_cents}¢`;
+      document.getElementById('kOpen').textContent = d.open_orders;
+      document.getElementById('kTrades').textContent = d.total_trades;
+      document.getElementById('kBench').textContent = Number(d.bench_ops_per_sec).toLocaleString() + '/s';
+      document.getElementById('bidsBody').innerHTML = d.bids.map(b => `<tr><td class="bid">$${(b.price_cents/100).toFixed(2)}</td><td>${b.qty}</td><td>${b.orders}</td></tr>`).join('');
+      document.getElementById('asksBody').innerHTML = d.asks.map(a => `<tr><td class="ask">$${(a.price_cents/100).toFixed(2)}</td><td>${a.qty}</td><td>${a.orders}</td></tr>`).join('');
+      document.getElementById('tradesBody').innerHTML = d.trades.slice(0, 8).map(t => `<tr><td>$${(t.price_cents/100).toFixed(2)}</td><td>${t.qty}</td><td>#${t.buy} / #${t.sell}</td></tr>`).join('');
+    }
+    document.getElementById('sendBtn').onclick = async () => {
+      await fetch('/api/order', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({
+        side: document.getElementById('side').value,
+        type: document.getElementById('otype').value,
+        price_cents: Number(document.getElementById('px').value),
+        qty: Number(document.getElementById('qty').value),
+      })});
+      await render();
+    };
+    render();
+  </script>
+</body>
+</html>
